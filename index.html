@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>城市探店路线规划器</title>
+<style>
+  :root{
+    --ink: rgb(31,78,61);
+    --accent: rgb(198,116,52);
+    --text: rgb(45,55,52);
+    --muted: rgb(120,128,124);
+    --line: rgb(228,230,226);
+    --bg: rgb(255,255,255);
+    --soft: rgb(245,247,244);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Source Han Sans SC",sans-serif;
+    background:var(--soft);color:var(--text);line-height:1.6;padding:24px 16px 64px;
+  }
+  .wrap{max-width:1080px;margin:0 auto;}
+  header.top{margin-bottom:20px;}
+  header.top h1{font-size:26px;color:var(--ink);letter-spacing:.5px;}
+  header.top p{font-size:14px;color:var(--muted);margin-top:6px;}
+
+  .card{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:18px;}
+
+  /* 控制条 */
+  .controls{display:grid;grid-template-columns:1.2fr 1fr 1.6fr auto;gap:12px;align-items:end;}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;}
+  .field input,.field select{
+    width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
+    font-size:15px;color:var(--text);background:var(--bg);outline:none;
+  }
+  .field input:focus,.field select:focus{border-color:var(--ink);}
+  .btn{border:0;border-radius:10px;padding:10px 18px;font-size:15px;cursor:pointer;white-space:nowrap;}
+  .btn-primary{background:var(--ink);color:#fff;}
+  .btn-ghost{background:var(--bg);color:var(--ink);border:1px solid var(--line);}
+  .btn-accent{background:var(--accent);color:#fff;}
+
+  /* 主体两栏 */
+  .main{display:grid;grid-template-columns:380px 1fr;gap:18px;align-items:start;}
+  .panel h2{font-size:15px;color:var(--ink);margin-bottom:12px;}
+
+  .poi-list{display:flex;flex-direction:column;gap:10px;max-height:430px;overflow-y:auto;}
+  .poi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;}
+  .poi .row1{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+  .poi .name{font-weight:700;color:var(--ink);font-size:15px;}
+  .poi .tag{font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:1px 8px;white-space:nowrap;}
+  .poi .addr{font-size:12px;color:var(--muted);margin-top:4px;}
+  .poi .row2{display:flex;justify-content:space-between;align-items:center;margin-top:8px;}
+  .poi .dist{font-size:12px;color:var(--muted);}
+  .poi .add-btn{border:1px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:8px;padding:5px 12px;font-size:13px;cursor:pointer;}
+  .poi .add-btn.added{background:var(--soft);color:var(--muted);border-color:var(--line);cursor:default;}
+
+  /* 地图 */
+  #mapContainer{width:100%;height:430px;border-radius:12px;overflow:hidden;background:var(--soft);}
+  .map-fallback{
+    width:100%;height:430px;border-radius:12px;background:var(--soft);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;color:var(--muted);font-size:14px;padding:24px;gap:8px;
+  }
+  .map-fallback .code{font-size:12px;color:var(--accent);}
+
+  /* 路线栏 */
+  .route-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
+  .route-head h2{font-size:15px;color:var(--ink);}
+  .route-list{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;}
+  .route-item{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;}
+  .route-item .idx{width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none;}
+  .route-item .rname{flex:1;font-size:14px;}
+  .route-item .ops{display:flex;gap:6px;}
+  .route-item .ops button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:13px;}
+  .route-item .ops .del{color:var(--accent);}
+  .route-meta{font-size:13px;color:var(--muted);margin:8px 0;}
+  .route-actions{display:flex;flex-wrap:wrap;gap:10px;}
+  .empty{color:var(--muted);font-size:13px;text-align:center;padding:20px 0;}
+
+  .note{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.7;}
+  footer{font-size:12px;color:var(--muted);margin-top:28px;text-align:center;}
+  /* 隐藏平台注入的评论/分享挂件 */
+  #miaoda-html-comment{display:none !important;}
+
+  @media (max-width:820px){
+    .controls{grid-template-columns:1fr 1fr;}
+    .controls .field-keyword{grid-column:1 / -1;}
+    .controls .btn-search{grid-column:1 / -1;}
+    .main{grid-template-columns:1fr;}
+    #mapContainer,.map-fallback{height:300px;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <h1>城市探店路线规划器</h1>
+    <p>选城市与口味偏好，检索周边门店 POI，勾选心仪点位，自动串成一条顺路探店路线。地图与点位数据由高德地图 JS API 提供。</p>
+  </header>
+
+  <!-- ===== 搜索控制 ===== -->
+  <section class="card">
+    <div class="controls">
+      <div class="field">
+        <label>城市</label>
+        <input type="text" id="city" value="南京">
+      </div>
+      <div class="field">
+        <label>品类</label>
+        <select id="category">
+          <option value="">全部</option>
+          <option value="小吃">小吃</option>
+          <option value="正餐">正餐</option>
+          <option value="咖啡">咖啡</option>
+          <option value="甜品">甜品</option>
+        </select>
+      </div>
+      <div class="field field-keyword">
+        <label>关键词（如：鸭血粉丝、咖啡、老字号）</label>
+        <input type="text" id="keyword" placeholder="输入想找的店">
+      </div>
+      <button class="btn btn-primary btn-search" id="btnSearch">搜索点位</button>
+    </div>
+  </section>
+
+  <div class="main">
+    <!-- ===== POI 列表 ===== -->
+    <section class="card panel">
+      <h2>搜索结果</h2>
+      <div class="poi-list" id="poiList"></div>
+    </section>
+
+    <!-- ===== 地图 ===== -->
+    <section class="card panel">
+      <h2>地图点位</h2>
+      <div id="mapContainer"></div>
+      <div class="map-fallback" id="mapFallback" style="display:none;">
+        <span>填入高德 Web 端 Key 与安全密钥后，这里展示真实地图与点位。</span>
+        <span class="code">当前为示例数据占位，列表与路线功能可正常体验。</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== 路线规划 ===== -->
+  <section class="card">
+    <div class="route-head">
+      <h2>我的探店路线</h2>
+      <button class="btn btn-ghost" id="btnClearRoute">清空路线</button>
+    </div>
+    <div class="route-list" id="routeList"></div>
+    <div class="route-meta" id="routeMeta">尚未加入点位，从左侧搜索结果挑选心仪门店。</div>
+    <div class="route-actions">
+      <button class="btn btn-accent" id="btnPlan">生成步行路线</button>
+      <span class="note" id="planResult"></span>
+    </div>
+    <p class="note">说明：路线按勾选顺序串联；步行距离与时长由高德步行规划返回。未接入 Key 时，点位为示例数据，路线仅做顺序整理。</p>
+  </section>
+
+  <footer>单文件应用 · 地图 / POI / 路线能力由高德地图 JS API 提供 · 示例点位可替换为真实检索结果</footer>
+</div>
+
+<script>
+/* ================= 高德配置：申请后填入 ================= */
+var AMAP_KEY = "在此填入高德Web端Key";
+var AMAP_SECRET = "在此填入安全密钥securityJsCode";
+/* ======================================================== */
+
+/* 示例 POI（无 Key 时降级展示，可替换；坐标为示意） */
+var SEED_POIS = [
+  { id:"s1", name:"鸭血粉丝汤·老门东店", cat:"小吃", addr:"秦淮区老门东历史文化街区（示例地址）", lnglat:[118.786,32.015] },
+  { id:"s2", name:"南京大牌档·新街口店", cat:"正餐", addr:"秦淮区新街口商圈（示例地址）", lnglat:[118.796,32.060] },
+  { id:"s3", name:"咖啡实验室·颐和路店", cat:"咖啡", addr:"鼓楼区颐和路街巷（示例地址）", lnglat:[118.770,32.068] },
+  { id:"s4", name:"甜品铺子·夫子庙店", cat:"甜品", addr:"秦淮区夫子庙景区旁（示例地址）", lnglat:[118.783,32.023] },
+  { id:"s5", name:"皮肚面·南湖店", cat:"小吃", addr:"建邺区南湖社区（示例地址）", lnglat:[118.758,32.038] },
+  { id:"s6", name:"家常菜馆·湖南路店", cat:"正餐", addr:"鼓楼区湖南路商圈（示例地址）", lnglat:[118.778,32.078] }
+];
+
+(function(){
+  var hasKey = !(/在此填入/.test(AMAP_KEY) || /在此填入/.test(AMAP_SECRET));
+  var pois = [];          // 当前搜索结果
+  var route = [];         // 已选路线
+  var map = null, AMapRef = null, markers = [], walking = null;
+
+  /* ---------- 列表渲染 ---------- */
+  function renderPoiList(){
+    var box = document.getElementById("poiList");
+    box.innerHTML = "";
+    if(!pois.length){
+      box.innerHTML = '<div class="empty">没有匹配的点位，换个关键词或品类试试。</div>';
+      return;
+    }
+    pois.forEach(function(p){
+      var inRoute = route.some(function(r){ return r.id === p.id; });
+      var div = document.createElement("div");
+      div.className = "poi";
+      var tag = document.createElement("span");
+      tag.className = "tag"; tag.textContent = p.cat;
+      var name = document.createElement("span");
+      name.className = "name"; name.textContent = p.name;
+      var row1 = document.createElement("div"); row1.className = "row1";
+      row1.appendChild(name); row1.appendChild(tag);
+      var addr = document.createElement("div"); addr.className = "addr"; addr.textContent = p.addr || "地址待返回";
+      var dist = document.createElement("span"); dist.className = "dist"; dist.textContent = p.distance ? p.distance + " m" : "—";
+      var btn = document.createElement("button");
+      btn.className = "add-btn" + (inRoute ? " added" : "");
+      btn.textContent = inRoute ? "已加入" : "加入路线";
+      if(!inRoute){
+        btn.addEventListener("click", function(){ addToRoute(p); });
+      }
+      var row2 = document.createElement("div"); row2.className = "row2";
+      row2.appendChild(dist); row2.appendChild(btn);
+      div.appendChild(row1); div.appendChild(addr); div.appendChild(row2);
+      box.appendChild(div);
+    });
+  }
+
+  function renderRoute(){
+    var box = document.getElementById("routeList");
+    box.innerHTML = "";
+    if(!route.length){
+      box.innerHTML = '<div class="empty">尚未加入点位，从左侧搜索结果挑选心仪门店。</div>';
+    }
+    route.forEach(function(p, i){
+      var item = document.createElement("div"); item.className = "route-item";
+      var idx = document.createElement("span"); idx.className = "idx"; idx.textContent = i + 1;
+      var nm = document.createElement("span"); nm.className = "rname"; nm.textContent = p.name;
+      var ops = document.createElement("span"); ops.className = "ops";
+      var up = document.createElement("button"); up.textContent = "上移";
+      up.addEventListener("click", function(){ moveRoute(i, -1); });
+      var down = document.createElement("button"); down.textContent = "下移";
+      down.addEventListener("click", function(){ moveRoute(i, 1); });
+      var del = document.createElement("button"); del.className = "del"; del.textContent = "移除";
+      del.addEventListener("click", function(){ removeFromRoute(i); });
+      ops.appendChild(up); ops.appendChild(down); ops.appendChild(del);
+      item.appendChild(idx); item.appendChild(nm); item.appendChild(ops);
+      box.appendChild(item);
+    });
+    document.getElementById("routeMeta").textContent = route.length
+      ? "已选 " + route.length + " 个点位，将按上方顺序串联。"
+      : "尚未加入点位，从左侧搜索结果挑选心仪门店。";
+    drawRouteMarkers();
+  }
+
+  function addToRoute(p){
+    if(route.some(function(r){ return r.id === p.id; })) return;
+    route.push(p);
+    renderPoiList(); renderRoute();
+  }
+  function removeFromRoute(i){ route.splice(i, 1); renderPoiList(); renderRoute(); }
+  function moveRoute(i, dir){
+    var j = i + dir;
+    if(j < 0 || j >= route.length) return;
+    var t = route[i]; route[i] = route[j]; route[j] = t;
+    renderRoute();
+  }
+
+  /* ---------- 搜索 ---------- */
+  function doSearch(){
+    var city = document.getElementById("city").value.trim() || "南京";
+    var cat = document.getElementById("category").value;
+    var kw = document.getElementById("keyword").value.trim();
+
+    if(hasKey && AMapRef){
+      searchAmap(city, cat, kw);
+    }else{
+      // 示例数据降级筛选
+      pois = SEED_POIS.filter(function(p){
+        var okCat = !cat || p.cat === cat;
+        var okKw = !kw || p.name.indexOf(kw) >= 0 || p.addr.indexOf(kw) >= 0;
+        return okCat && okKw;
+      });
+      renderPoiList();
+    }
+  }
+
+  function searchAmap(city, cat, kw){
+    AMapRef.plugin("AMap.PlaceSearch", function(){
+      var ps = new AMapRef.PlaceSearch({ city: city, pageSize: 10, extensions: "base" });
+      var query = kw || cat || "美食";
+      ps.search(query, function(status, result){
+        pois = [];
+        if(status === "complete" && result.poiList && result.poiList.pois){
+          result.poiList.pois.forEach(function(po, idx){
+            pois.push({
+              id: "p" + idx,
+              name: po.name,
+              cat: cat || (po.type || "美食").split(";")[0],
+              addr: po.address || "",
+              lnglat: [po.location.lng, po.location.lat],
+              distance: po.distance
+            });
+          });
+        }
+        renderPoiList();
+        drawPoiMarkers();
+      });
+    });
+  }
+
+  /* ---------- 地图标记 ---------- */
+  function clearMarkers(){
+    if(map){ markers.forEach(function(m){ map.remove(m); }); markers = []; }
+  }
+
+  function drawPoiMarkers(){
+    if(!map || !AMapRef) return;
+    clearMarkers();
+    pois.forEach(function(p){
+      var mk = new AMapRef.Marker({ position: p.lnglat, title: p.name });
+      map.add(mk); markers.push(mk);
+      mk.on("click", function(){ openInfo(p); });
+    });
+  }
+
+  function drawRouteMarkers(){
+    if(!map || !AMapRef) return;
+    // 路线点用序号标记（叠加在 POI 标记之上）
+    route.forEach(function(p, i){
+      var mk = new AMapRef.Marker({
+        position: p.lnglat,
+        label: { content: String(i + 1), direction: "center" }
+      });
+      map.add(mk); markers.push(mk);
+    });
+  }
+
+  function openInfo(p){
+    if(!map || !AMapRef) return;
+    var info = new AMapRef.InfoWindow({
+      isCustom: true,
+      offset: new AMapRef.Pixel(0, -34),
+      content: '<div style="padding:6px 10px;font-size:13px;max-width:180px;">' +
+        '<div style="font-weight:700;color:#1f4e3d;">' + p.name + '</div>' +
+        '<div style="color:#555;margin-top:2px;">' + (p.addr || "") + '</div></div>'
+    });
+    info.open(map, p.lnglat);
+  }
+
+  /* ---------- 步行路线 ---------- */
+  function planRoute(){
+    if(route.length < 2){
+      document.getElementById("planResult").textContent = "至少加入 2 个点位才能规划路线。";
+      return;
+    }
+    if(!hasKey || !AMapRef){
+      document.getElementById("planResult").textContent = "示例模式：路线顺序为 " +
+        route.map(function(r,i){ return (i+1) + "." + r.name; }).join(" → ") +
+        "；接入 Key 后由高德返回步行距离与时长。";
+      return;
+    }
+    AMapRef.plugin("AMap.Walking", function(){
+      if(!walking){ walking = new AMapRef.Walking({ map: map, panel: null }); }
+      walking.search([
+        { keyword: route[0].name, city: document.getElementById("city").value },
+        { keyword: route[route.length-1].name, city: document.getElementById("city").value }
+      ], function(status, result){
+        if(status === "complete" && result.routes && result.routes[0]){
+          var r = result.routes[0];
+          document.getElementById("planResult").textContent =
+            "首段步行约 " + Math.round(r.distance) + " 米，预计 " + Math.round(r.duration/60) + " 分钟；全程按路线清单顺序串联。";
+        }else{
+          document.getElementById("planResult").textContent = "路线规划未返回结果，可换更近的两个点位试试。";
+        }
+      });
+    });
+  }
+
+  /* ---------- 高德加载 ---------- */
+  function showFallback(){
+    document.getElementById("mapContainer").style.display = "none";
+    document.getElementById("mapFallback").style.display = "flex";
+  }
+
+  function initMap(AMap){
+    AMapRef = AMap;
+    map = new AMap.Map("mapContainer", { zoom: 13, center: [118.796, 32.060], resizeEnable: true });
+    map.addControl(new AMap.Scale);
+    drawPoiMarkers();
+    doSearch();
+  }
+
+  function loadAmap(){
+    if(!hasKey){ showFallback(); return; }
+    window._AMapSecurityConfig = { securityJsCode: AMAP_SECRET };
+    var s = document.createElement("script");
+    s.src = "https://webapi.amap.com/loader.js";
+    s.onload = function(){
+      AMapLoader.load({ key: AMAP_KEY, version: "2.0", plugins: ["AMap.Scale","AMap.PlaceSearch","AMap.Walking"] })
+        .then(initMap).catch(showFallback);
+    };
+    s.onerror = showFallback;
+    document.head.appendChild(s);
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  document.getElementById("btnSearch").addEventListener("click", doSearch);
+  document.getElementById("btnPlan").addEventListener("click", planRoute);
+  document.getElementById("btnClearRoute").addEventListener("click", function(){
+    route = []; renderPoiList(); renderRoute();
+    document.getElementById("planResult").textContent = "";
+  });
+
+  // 初始载入示例 / 真实点位
+  doSearch();
+  loadAmap();
+
+  // 兜底：隐藏平台延迟注入的评论/分享挂件
+  function hideCommentWidget(){
+    var f = document.getElementById('miaoda-html-comment');
+    if(f){ f.style.display = 'none'; }
+  }
+  hideCommentWidget();
+  if(window.MutationObserver){
+    var mo = new MutationObserver(hideCommentWidget);
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+  }
+})();
+</script>
+</body>
+</html>
